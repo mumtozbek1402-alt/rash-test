@@ -1,0 +1,241 @@
+<!DOCTYPE html>
+<html lang="uz">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no">
+<title>Javob varaqasi</title>
+<script src="https://telegram.org/js/telegram-web-app.js"></script>
+<script defer src="https://cdn.jsdelivr.net/npm/mathlive"></script>
+<style>
+  :root {
+    --bg: var(--tg-theme-secondary-bg-color, #f1f3f6);
+    --card: var(--tg-theme-bg-color, #ffffff);
+    --text: var(--tg-theme-text-color, #1f2933);
+    --hint: var(--tg-theme-hint-color, #7b8794);
+    --accent: var(--tg-theme-button-color, #2d6cdf);
+    --accent-text: var(--tg-theme-button-text-color, #ffffff);
+    --border: #d5dbe3;
+    --focus: #e0a13a;
+  }
+  * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
+  body { margin: 0; background: var(--bg); color: var(--text);
+         font: 16px/1.4 -apple-system, "Segoe UI", Roboto, sans-serif; }
+  header { padding: 14px 16px 6px; }
+  header h1 { font-size: 19px; margin: 0; }
+  header p { margin: 4px 0 0; color: var(--hint); font-size: 14px; }
+  .card { background: var(--card); margin: 10px 10px; border-radius: 14px; padding: 12px 14px; }
+  .card h2 { font-size: 15px; margin: 0 0 8px; color: var(--hint); font-weight: 600; }
+  .row4 { display: flex; align-items: center; gap: 8px; padding: 5px 0; }
+  .row4 .num { width: 40px; font-weight: 600; }
+  .row4 .opts { display: flex; gap: 8px; margin-left: auto; }
+  .row6 { padding: 6px 0; }
+  .row6 .num { font-weight: 600; margin-bottom: 6px; }
+  .row6 .opts { display: flex; gap: 8px; flex-wrap: wrap; }
+  .opt { width: 44px; height: 44px; border: 1.5px solid var(--border); border-radius: 10px;
+         background: var(--card); color: var(--text); font-size: 17px; font-weight: 500; }
+  .opt.on { background: var(--accent); color: var(--accent-text); border-color: var(--accent); }
+  .open { display: flex; align-items: center; gap: 10px; padding: 7px 0; }
+  .open label { width: 118px; flex: none; font-weight: 500; color: var(--hint); }
+  math-field { flex: 1; min-height: 52px; font-size: 20px; border: 1.5px solid var(--border);
+               border-radius: 10px; padding: 6px 8px; background: var(--card); color: var(--text); }
+  math-field:focus-within { border-color: var(--focus); outline: none; }
+  math-field::part(menu-toggle) { display: none; }
+  .settings { display: grid; grid-template-columns: 1fr 70px; gap: 8px 10px; align-items: center; }
+  .settings input { width: 100%; padding: 8px; font-size: 16px; border: 1.5px solid var(--border);
+                    border-radius: 8px; background: var(--card); color: var(--text); }
+  #title { margin-bottom: 4px; }
+  .full { grid-column: 1 / -1; }
+  #send { display: block; width: calc(100% - 20px); margin: 14px 10px 30px; padding: 14px;
+          font-size: 17px; font-weight: 600; border: 0; border-radius: 12px;
+          background: var(--accent); color: var(--accent-text); }
+  #status { text-align: center; color: var(--hint); font-size: 14px; margin-bottom: 8px; }
+  .err { color: #d64545 !important; }
+</style>
+</head>
+<body>
+<header>
+  <h1 id="head">Javob varaqasi</h1>
+  <p id="sub"></p>
+</header>
+
+<div class="card" id="setupCard" hidden>
+  <h2>Test sozlamalari</h2>
+  <div class="settings">
+    <input id="title" class="full" placeholder="Test nomi (masalan: Matematika Mock 1)">
+    <span>A–D variantli savollar</span><input id="n4" type="number" min="0" max="100" value="32">
+    <span>A–F variantli savollar</span><input id="n6" type="number" min="0" max="50" value="3">
+    <span>Ochiq savollar</span><input id="no" type="number" min="0" max="50" value="10">
+    <span>Har bir ochiq savoldagi qismlar</span><input id="np" type="number" min="1" max="4" value="2">
+  </div>
+</div>
+
+<div class="card" id="closedCard"><h2>Yopiq savollar</h2><div id="closed"></div></div>
+<div class="card" id="openCard"><h2>Ochiq savollar</h2><div id="open"></div></div>
+
+<div id="status"></div>
+<button id="send">Yuborish</button>
+
+<script>
+const tg = window.Telegram ? Telegram.WebApp : null;
+if (tg) { tg.ready(); tg.expand(); }
+
+const q = new URLSearchParams(location.search);
+const MODE = q.get("mode") === "create" ? "create" : "solve";
+const LETTERS = "ABCDEF";
+let layout = [];      // har bir yopiq savol uchun variantlar soni (4 yoki 6)
+let openParts = [];   // har bir ochiq savoldagi qismlar soni
+const chosen = {};    // yopiq savol raqami -> harf
+
+function buildLayout() {
+  if (MODE === "create") {
+    const n4 = +n4El.value || 0, n6 = +n6El.value || 0, no = +noEl.value || 0;
+    const np = Math.max(1, Math.min(4, +npEl.value || 2));
+    layout = Array(n4).fill(4).concat(Array(n6).fill(6));
+    openParts = Array(no).fill(np);
+  } else {
+    layout = (q.get("layout") || "").split("").map(Number).filter(n => n === 4 || n === 6);
+    openParts = (q.get("parts") || "").split("").map(Number).filter(n => n > 0);
+  }
+}
+
+function render() {
+  buildLayout();
+  const closed = document.getElementById("closed");
+  closed.innerHTML = "";
+  layout.forEach((k, i) => {
+    const n = i + 1;
+    const row = document.createElement("div");
+    row.className = k === 6 ? "row6" : "row4";
+    row.innerHTML = `<div class="num">${n}.</div><div class="opts"></div>`;
+    const opts = row.querySelector(".opts");
+    for (let j = 0; j < k; j++) {
+      const b = document.createElement("button");
+      b.className = "opt" + (chosen[n] === LETTERS[j] ? " on" : "");
+      b.textContent = LETTERS[j];
+      b.onclick = () => {
+        chosen[n] = chosen[n] === LETTERS[j] ? undefined : LETTERS[j];
+        opts.querySelectorAll(".opt").forEach(x => x.classList.toggle("on", x.textContent === chosen[n]));
+        if (tg && tg.HapticFeedback) tg.HapticFeedback.selectionChanged();
+        updateStatus();
+      };
+      opts.appendChild(b);
+    }
+    closed.appendChild(row);
+  });
+  document.getElementById("closedCard").hidden = layout.length === 0;
+
+  const open = document.getElementById("open");
+  const old = {};
+  open.querySelectorAll("math-field").forEach(f => old[f.dataset.key] = f.value);
+  open.innerHTML = "";
+  openParts.forEach((p, i) => {
+    const n = layout.length + i + 1;
+    for (let j = 0; j < p; j++) {
+      const key = `${i}-${j}`;
+      const row = document.createElement("div");
+      row.className = "open";
+      row.innerHTML = `<label>${n}-savol (${"abcd"[j]}):</label>`;
+      const mf = document.createElement("math-field");
+      mf.dataset.key = key;
+      mf.setAttribute("math-virtual-keyboard-policy", "auto");
+      if (old[key]) mf.value = old[key];
+      mf.addEventListener("input", updateStatus);
+      row.appendChild(mf);
+      open.appendChild(row);
+    }
+  });
+  document.getElementById("openCard").hidden = openParts.length === 0;
+  updateStatus();
+}
+
+function collect() {
+  const closed = layout.map((_, i) => (chosen[i + 1] || "-").toLowerCase()).join("");
+  const fields = [...document.querySelectorAll("#open math-field")];
+  const open = openParts.map((p, i) =>
+    Array.from({ length: p }, (_, j) => {
+      const f = fields.find(x => x.dataset.key === `${i}-${j}`);
+      return f ? String(f.value || "").trim() : "";
+    }));
+  const empty = closed.split("").filter(c => c === "-").length +
+                open.flat().filter(v => !v).length;
+  return { closed, open, empty };
+}
+
+function updateStatus() {
+  const { empty } = collect();
+  const total = layout.length + openParts.reduce((a, b) => a + b, 0);
+  const st = document.getElementById("status");
+  st.classList.remove("err");
+  st.textContent = `Belgilangan: ${total - empty} / ${total}`;
+}
+
+function confirmBox(text, cb) {
+  if (tg && tg.showConfirm) tg.showConfirm(text, cb); else cb(confirm(text));
+}
+function alertBox(text) {
+  if (tg && tg.showAlert) tg.showAlert(text); else alert(text);
+}
+
+function send() {
+  const { closed, open, empty } = collect();
+  let data;
+  if (MODE === "create") {
+    const title = document.getElementById("title").value.trim();
+    if (!title) return alertBox("Test nomini yozing.");
+    if (empty) return alertBox(`Kalitda ${empty} ta javob to'ldirilmagan. Hammasini to'ldiring.`);
+    data = { mode: "create", title, closed, layout: layout.join(""), open };
+  } else {
+    data = { mode: "solve", code: q.get("code"), closed, open };
+  }
+  const go = () => {
+    const s = JSON.stringify(data);
+    if (!tg || !tg.sendData) return alertBox("Bu sahifani Telegram bot ichidan oching.\n\n" + s);
+    tg.sendData(s);
+  };
+  if (MODE === "solve" && empty) {
+    confirmBox(`${empty} ta savol javobsiz qoldi. Baribir yuborasizmi?`, ok => ok && go());
+  } else {
+    confirmBox(MODE === "create" ? "Testni saqlaysizmi?" : "Javoblarni yuborasizmi? Keyin o'zgartirib bo'lmaydi.",
+               ok => ok && go());
+  }
+}
+
+const n4El = document.getElementById("n4"), n6El = document.getElementById("n6"),
+      noEl = document.getElementById("no"), npEl = document.getElementById("np");
+
+function setupKeyboard() {
+  if (!window.mathVirtualKeyboard) return;
+  mathVirtualKeyboard.layouts = [{
+    label: "123",
+    rows: [
+      ["1", "2", "3", "4", "5", "6", "7", "8", "9", "0"],
+      ["\\pi", "e", "a", "b", "c", "x", "y", "z", "."],
+      ["(", ")", "\\frac{#@}{#?}", "\\sqrt{#0}", "#@^{#?}", "#@^2", "#@^3", "\\sqrt[3]{#0}", "\\sqrt[#?]{#0}"],
+      ["+", "-", "\\cdot", { latex: "\\sin(#0)", label: "sin" }, { latex: "\\cos(#0)", label: "cos" },
+       { latex: "\\tan(#0)", label: "tg" }, { latex: "\\cot(#0)", label: "ctg" }, "\\le", "\\ge"],
+      [{ latex: "\\arcsin(#0)", label: "arcsin" }, { latex: "\\arccos(#0)", label: "arccos" },
+       { latex: "\\arctan(#0)", label: "arctg" }, { latex: "\\ln(#0)", label: "ln" },
+       { latex: "\\log(#0)", label: "lg" }, { latex: "\\log_{#?}(#0)", label: "log<sub>a</sub>" },
+       "\\infty", ";"],
+      ["[left]", "[right]", "[backspace]", "[hide-keyboard]"]
+    ]
+  }];
+}
+
+if (MODE === "create") {
+  document.getElementById("head").textContent = "Yangi test: javoblar kaliti";
+  document.getElementById("sub").textContent = "Sozlamalarni kiriting va to'g'ri javoblarni belgilang.";
+  document.getElementById("setupCard").hidden = false;
+  document.getElementById("send").textContent = "Testni saqlash";
+  [n4El, n6El, noEl, npEl].forEach(el => el.addEventListener("change", render));
+} else {
+  document.getElementById("head").textContent = q.get("title") || "Javob varaqasi";
+  document.getElementById("sub").textContent = `Test kodi: ${q.get("code") || "-"}`;
+}
+document.getElementById("send").onclick = send;
+
+customElements.whenDefined("math-field").then(setupKeyboard);
+render();
+</script>
+</body>
+</html>
